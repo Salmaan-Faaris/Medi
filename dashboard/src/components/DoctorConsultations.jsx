@@ -1,10 +1,10 @@
+import { API_URL } from "../api";
 import React, { useState, useEffect, useContext } from "react";
 import axios from "axios";
 import { toast } from "react-toastify";
 import { Context } from "../main";
 import { Link } from "react-router-dom";
 
-const API_URL = "http://localhost:4000";
 
 const DoctorConsultations = () => {
     const { user } = useContext(Context);

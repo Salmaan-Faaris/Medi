@@ -1,0 +1,19 @@
+[Unit]
+Description=Medi API and Socket.IO
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=medi
+Group=medi
+WorkingDirectory=/opt/medi/current/backend
+EnvironmentFile=/etc/medi/medi.env
+ExecStart=/usr/bin/env node server.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

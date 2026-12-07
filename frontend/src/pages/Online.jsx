@@ -1,3 +1,4 @@
+import { API_URL } from "../api";
 import React, { useContext, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
@@ -15,7 +16,7 @@ const Online = () => {
     const fetchDoctors = async () => {
       try {
         const { data } = await axios.get(
-          "http://localhost:4000/api/v1/user/doctors"
+          `${API_URL}/api/v1/user/doctors`
         );
         setDoctors(data.doctors);
       } catch (err) {
@@ -30,7 +31,7 @@ const Online = () => {
     const fetchConsultations = async () => {
       try {
         const { data } = await axios.get(
-          "http://localhost:4000/api/v1/consultation/patient/my",
+          `${API_URL}/api/v1/consultation/patient/my`,
           { withCredentials: true }
         );
         setConsultations(data.consultations);

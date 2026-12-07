@@ -954,19 +954,48 @@ input[type="time"]:before {
   font-weight: 600;
 }
 
-.end-call-btn {
+.consultation-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.consultation-header-actions button {
   padding: 10px 24px;
+  border: 1px solid transparent;
+  border-radius: 25px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.consultation-header-actions button:focus-visible {
+  outline: 2px solid #c0b5ff;
+  outline-offset: 3px;
+}
+
+.consultation-header-actions .leave-btn {
+  background: #222d49;
+  border-color: #4d5977;
+  color: #edf0fa;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+
+.consultation-header-actions .leave-btn:hover {
+  background: #2d3b5b;
+  border-color: #8693b2;
+}
+
+.end-call-btn {
   background: linear-gradient(135deg, #ff4444, #cc0000);
   color: #fff;
-  border: none;
-  border-radius: 25px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.3s;
+  transition: box-shadow 0.2s;
 }
 
 .end-call-btn:hover {
-  transform: scale(1.05);
   box-shadow: 0 4px 15px rgba(255, 68, 68, 0.4);
 }
 
@@ -1029,6 +1058,35 @@ input[type="time"]:before {
 
 .local-placeholder {
   background: linear-gradient(135deg, #0f0f23, #1a1a2e);
+}
+
+.camera-setup {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 10px;
+  max-width: 100%;
+  max-height: 100%;
+  padding: 12px;
+  overflow: auto;
+  text-align: center;
+}
+
+.camera-setup p {
+  color: #e4e1f1;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.camera-setup .start-camera-btn {
+  padding: 10px 18px;
+  font-size: 14px;
+}
+
+.camera-setup .start-camera-btn:disabled,
+.video-controls .control-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
 }
 
 .start-camera-btn {
@@ -1215,6 +1273,11 @@ input[type="time"]:before {
 }
 
 @media (max-width: 900px) {
+  .consultation-header {
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
   .consultation-body {
     flex-direction: column;
   }

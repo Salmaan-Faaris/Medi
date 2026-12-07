@@ -1,3 +1,4 @@
+import { API_URL } from "./api";
 import React, { useContext, useEffect, Suspense } from 'react';
 import "./App.css"
 import { BrowserRouter as Router, Routes, Route, useLocation } from "react-router-dom";
@@ -25,7 +26,7 @@ const AppLayout = () => {
       // Try admin first, then doctor
       try {
         const response = await axios.get(
-          "http://localhost:4000/api/v1/user/admin/me",
+          `${API_URL}/api/v1/user/admin/me`,
           { withCredentials: true }
         );
         setIsAuthenticated(true);
@@ -37,7 +38,7 @@ const AppLayout = () => {
 
       try {
         const response = await axios.get(
-          "http://localhost:4000/api/v1/user/doctor/me",
+          `${API_URL}/api/v1/user/doctor/me`,
           { withCredentials: true }
         );
         setIsAuthenticated(true);

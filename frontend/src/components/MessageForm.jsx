@@ -1,3 +1,4 @@
+import { API_URL } from "../api";
 import axios from "axios";
 import React, { useState } from "react";
 import { toast } from "react-toastify";
@@ -14,7 +15,7 @@ const MessageForm = () => {
     try {
       await axios
         .post(
-          "http://localhost:4000/api/v1/message/send",
+          `${API_URL}/api/v1/message/send`,
           { firstName, lastName, email, phone, message },
           {
             withCredentials: true,

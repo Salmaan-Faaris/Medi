@@ -950,6 +950,35 @@ footer .logo-img{
   background: linear-gradient(135deg, #0f0f23, #1a1a2e);
 }
 
+.camera-setup {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 10px;
+  max-width: 100%;
+  max-height: 100%;
+  padding: 12px;
+  overflow: auto;
+  text-align: center;
+}
+
+.camera-setup p {
+  color: #e4e1f1;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.camera-setup .start-camera-btn {
+  padding: 10px 18px;
+  font-size: 14px;
+}
+
+.camera-setup .start-camera-btn:disabled,
+.video-controls .control-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
 .start-camera-btn {
   padding: 14px 28px;
   background: linear-gradient(135deg, #9083d5, #271776);

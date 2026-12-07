@@ -1,3 +1,4 @@
+import { API_URL } from "../api";
 import axios from "axios";
 import React, { useContext, useState } from "react";
 import { Context } from "../main";
@@ -17,7 +18,7 @@ const Login = () => {
     e.preventDefault();
     try {
       const response = await axios.post(
-        "http://localhost:4000/api/v1/user/login",
+        `${API_URL}/api/v1/user/login`,
         { email, password, confirmPassword, role: "Patient" },
         {
           withCredentials: true,

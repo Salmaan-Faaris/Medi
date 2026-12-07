@@ -1,3 +1,4 @@
+import { API_URL } from "../api";
 import React, { useContext, useEffect, useState } from 'react'
 import { Context } from "../main"
 import axios from 'axios';
@@ -11,7 +12,7 @@ const Doctors = () => {
     const fetchDoctors = async () => {
       try {
         const { data } = await axios.get(
-          "http://localhost:4000/api/v1/user/doctors",
+          `${API_URL}/api/v1/user/doctors`,
           { withCredentials: true }
         );
         setDoctors(data.doctors);

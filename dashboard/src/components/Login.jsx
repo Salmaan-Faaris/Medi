@@ -1,3 +1,4 @@
+import { API_URL } from "../api";
 import React, { useContext, useState } from 'react'
 import { Context } from "../main"
 import { Navigate, useNavigate } from 'react-router-dom';
@@ -16,7 +17,7 @@ const Login = () => {
     e.preventDefault();
     try {
       const response = await axios.post(
-        "http://localhost:4000/api/v1/user/login",
+        `${API_URL}/api/v1/user/login`,
         { email, password, confirmPassword, role },
         {
           withCredentials: true,

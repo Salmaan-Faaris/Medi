@@ -64,8 +64,18 @@ export const isDoctorAuthenticated = catchAsyncErrors(
   }
 );
 
+export const consultationAuth = (role) => {
+  if (role === "Doctor") return isDoctorAuthenticated;
+  if (role === "Patient") return isPatientAuthenticated;
+};
+
 // Middleware to authenticate any user (patient, doctor, or admin)
 export const isAnyAuthenticated = catchAsyncErrors(async (req, res, next) => {
+  if (req.query.role !== undefined) {
+    const authenticate = consultationAuth(req.query.role);
+    if (!authenticate) return next(new ErrorHandler("Invalid consultation role.", 400));
+    return authenticate(req, res, next);
+  }
   const token =
     req.cookies.patientToken ||
     req.cookies.doctorToken ||

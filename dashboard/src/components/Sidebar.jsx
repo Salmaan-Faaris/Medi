@@ -1,3 +1,4 @@
+import { API_URL } from "../api";
 import React, { useContext, useState } from 'react'
 import { Context } from '../main';
 import { TiHome } from "react-icons/ti";
@@ -46,8 +47,8 @@ const Sidebar = () => {
 
   const handleLogout = async () => {
     const logoutUrl = isDoctor
-      ? "http://localhost:4000/api/v1/user/doctor/logout"
-      : "http://localhost:4000/api/v1/user/admin/logout";
+      ? `${API_URL}/api/v1/user/doctor/logout`
+      : `${API_URL}/api/v1/user/admin/logout`;
 
     await axios
       .get(logoutUrl, { withCredentials: true })

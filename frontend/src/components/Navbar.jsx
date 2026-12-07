@@ -1,3 +1,4 @@
+import { API_URL } from "../api";
 import React, { useContext, useState } from "react";
 import { Context } from "../main";
 import { Link, useNavigate } from "react-router-dom";
@@ -11,7 +12,7 @@ const Navbar = () => {
 
   const handleLogout = async () => {
     await axios
-      .get("http://localhost:4000/api/v1/user/patient/logout", {
+      .get(`${API_URL}/api/v1/user/patient/logout`, {
         withCredentials: true,
       })
       .then((res) => {

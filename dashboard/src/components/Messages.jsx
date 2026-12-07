@@ -1,3 +1,4 @@
+import { API_URL } from "../api";
 import React, { useContext, useEffect, useState } from 'react';
 import { Context } from '../main';
 import axios from 'axios';
@@ -12,7 +13,7 @@ const Messages = () => {
     const fetchMessages = async () => {
       try {
         const { data } = await axios.get(
-          "http://localhost:4000/api/v1/message/getall",
+          `${API_URL}/api/v1/message/getall`,
           { withCredentials: true }
         );
         setMessages(data.messages);

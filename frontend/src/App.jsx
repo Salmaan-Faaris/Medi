@@ -1,6 +1,7 @@
-import React, { useContext, useEffect, Suspense } from 'react'
+import { API_URL } from "./api";
+import React, { useContext, useEffect, useState, Suspense } from 'react'
 import "./App.css"
-import { BrowserRouter as Router, Routes, Route, useLocation } from "react-router-dom"
+import { BrowserRouter as Router, Navigate, Routes, Route, useLocation } from "react-router-dom"
 import Home from "./pages/Home";
 import Appointment from "./pages/Appointment";
 import Online from "./pages/Online";
@@ -16,25 +17,32 @@ import { Context } from "./main";
 
 const AppLayout = () => {
   const { isAuthenticated, setIsAuthenticated, setUser } = useContext(Context);
+  const [checkingSession, setCheckingSession] = useState(true);
   const location = useLocation();
   const isConsultationPage = location.pathname.startsWith("/consultation/");
 
   useEffect(() => {
+    const controller = new AbortController();
     const fetchUser = async () => {
       try {
         const response = await axios.get(
-          "http://localhost:4000/api/v1/user/patient/me",
-          { withCredentials: true }
+          `${API_URL}/api/v1/user/patient/me`,
+          { withCredentials: true, signal: controller.signal }
         );
+        if (controller.signal.aborted) return;
         setIsAuthenticated(true);
         setUser(response.data.user);
-      } catch (error) {
+      } catch {
+        if (controller.signal.aborted) return;
         setIsAuthenticated(false);
         setUser({});
+      } finally {
+        if (!controller.signal.aborted) setCheckingSession(false);
       }
     };
     fetchUser();
-  }, [isAuthenticated]);
+    return () => controller.abort();
+  }, [isAuthenticated, setIsAuthenticated, setUser]);
 
   return (
     <>
@@ -45,7 +53,8 @@ const AppLayout = () => {
         <Route path='/online' element={<Online />} />
         <Route path='/consultation/:id' element={
           <Suspense fallback={<div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>Loading...</div>}>
-            <ConsultationRoom />
+            {checkingSession ? <p role="status">Checking your session...</p> :
+              isAuthenticated ? <ConsultationRoom /> : <Navigate to="/login" replace />}
           </Suspense>
         } />
         <Route path='/register' element={<Register />} />

@@ -1,288 +1,306 @@
-import React, { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { toast } from "react-toastify";
 import { Context } from "../main";
 import io from "socket.io-client";
-import Peer from "simple-peer";
+import Peer from "simple-peer/simplepeer.min.js";
+import { API_URL } from "../api";
 
-const SOCKET_URL = "http://localhost:4000";
+const ROLE = "Patient";
+const LIST_PATH = "/online";
+
+const captureErrors = {
+    NotAllowedError: "Camera or microphone access was blocked. Allow access for this site in your browser, then retry.",
+    NotReadableError: "The camera or microphone could not start. Close other tabs or apps using it, then retry.",
+    AbortError: "The camera or microphone stopped while starting. Close other apps using it, then retry.",
+    NotFoundError: "The browser could not find a camera or microphone. Check that your devices are connected.",
+};
 
 const ConsultationRoom = () => {
     const { id } = useParams();
-    const { user, isAuthenticated } = useContext(Context);
-    const navigateTo = useNavigate();
+    const { user } = useContext(Context);
+    const navigate = useNavigate();
 
     const [consultation, setConsultation] = useState(null);
     const [messages, setMessages] = useState([]);
     const [newMessage, setNewMessage] = useState("");
-    const [stream, setStream] = useState(null);
+    const [connection, setConnection] = useState("Connecting to the consultation...");
+    const [videoStatus, setVideoStatus] = useState("waiting");
+    const [playbackBlocked, setPlaybackBlocked] = useState(false);
     const [callStarted, setCallStarted] = useState(false);
-    const [remoteConnected, setRemoteConnected] = useState(false);
+    const [startingCamera, setStartingCamera] = useState(false);
+    const [captureError, setCaptureError] = useState("");
+    const [offerCameraOnly, setOfferCameraOnly] = useState(false);
     const [cameraOn, setCameraOn] = useState(true);
     const [micOn, setMicOn] = useState(true);
+    const [hasMic, setHasMic] = useState(false);
+    const [sending, setSending] = useState(false);
 
     const socketRef = useRef(null);
-    const peerRef = useRef(null);
+    const streamRef = useRef(null);
+    const joinedRef = useRef(false);
+    const roomRef = useRef(null);
     const localVideoRef = useRef(null);
     const remoteVideoRef = useRef(null);
     const chatEndRef = useRef(null);
 
-    // Fetch consultation details
     useEffect(() => {
-        if (!isAuthenticated) {
-            navigateTo("/login");
+        const lifetime = new AbortController();
+        roomRef.current = lifetime;
+        const request = { withCredentials: true, params: { role: ROLE }, signal: lifetime.signal };
+        const socket = io(API_URL, { autoConnect: false, withCredentials: true, auth: { role: ROLE } });
+        socketRef.current = socket;
+
+        let peer;
+        let callId;
+        let videoTimeout;
+
+        const clearPeer = () => {
+            clearTimeout(videoTimeout);
+            const previous = peer;
+            peer = undefined;
+            previous?.destroy();
+            if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+        };
+
+        const resetVideo = () => {
+            callId = undefined;
+            clearPeer();
+            setVideoStatus("waiting");
+        };
+
+        const failVideo = () => {
+            callId = undefined;
+            clearPeer();
+            setVideoStatus("failed");
+        };
+
+        const prepareCall = (nextCallId) => {
+            clearPeer();
+            callId = nextCallId;
+            setPlaybackBlocked(false);
+            setVideoStatus("connecting");
+            videoTimeout = setTimeout(failVideo, 25000);
+        };
+
+        const createPeer = (initiator, nextCallId) => {
+            try {
+                const iceServers = import.meta.env.VITE_ICE_SERVERS;
+                const current = new Peer({
+                    initiator,
+                    trickle: false,
+                    stream: streamRef.current ?? undefined,
+                    ...(iceServers && { config: { iceServers: JSON.parse(iceServers) } }),
+                });
+                peer = current;
+
+                current.on("signal", (signal) => {
+                    if (peer === current && socket.connected) {
+                        socket.emit(initiator ? "callUser" : "answerCall", { callId: nextCallId, signal });
+                    }
+                });
+                current.on("connect", () => {
+                    if (peer !== current) return;
+                    clearTimeout(videoTimeout);
+                    setVideoStatus((status) => status === "connecting" ? "outgoing" : status);
+                });
+                current.on("stream", (remoteStream) => {
+                    const video = remoteVideoRef.current;
+                    if (peer !== current || !video) return;
+                    clearTimeout(videoTimeout);
+                    video.srcObject = remoteStream;
+                    setVideoStatus("connected");
+                    video.play().catch(() => {
+                        if (peer === current) setPlaybackBlocked(true);
+                    });
+                });
+                current.on("error", (error) => {
+                    console.error("Consultation video error:", error);
+                    if (peer === current) failVideo();
+                });
+                current.on("close", () => {
+                    if (peer === current) failVideo();
+                });
+                return current;
+            } catch (error) {
+                console.error("Could not start consultation video:", error);
+                failVideo();
+            }
+        };
+
+        socket.on("connect", () => {
+            setConnection("Joining the consultation...");
+            socket.timeout(10000).emit("joinRoom", { consultationId: id }, (error, result) => {
+                if (lifetime.signal.aborted || !socket.connected) return;
+                if (error || result?.error) {
+                    setConnection(result?.error || "Could not join the consultation. Reopen it to try again.");
+                    socket.disconnect();
+                    return;
+                }
+
+                joinedRef.current = true;
+                setConnection("");
+                if (streamRef.current) socket.emit("mediaReady");
+                axios.get(`${API_URL}/api/v1/consultation/chat/${id}`, request)
+                    .then(({ data }) => {
+                        if (lifetime.signal.aborted) return;
+                        const historyIds = new Set(data.messages.map((message) => message._id));
+                        setMessages((current) => [
+                            ...data.messages,
+                            ...current.filter((message) => !historyIds.has(message._id)),
+                        ]);
+                    })
+                    .catch(() => {
+                        if (!lifetime.signal.aborted) toast.error("Could not load chat history.");
+                    });
+            });
+        });
+
+        socket.on("connect_error", (error) => {
+            setConnection(socket.active ? "Connection lost. Reconnecting..." : error.message);
+        });
+        socket.on("disconnect", (reason) => {
+            joinedRef.current = false;
+            resetVideo();
+            if (reason !== "io client disconnect") {
+                setConnection(socket.active ? "Connection lost. Reconnecting..." : "Disconnected from the consultation.");
+            }
+        });
+        socket.on("chatMessage", (message) => {
+            setMessages((current) => current.some((item) => item._id === message._id)
+                ? current
+                : [...current, message]);
+        });
+        socket.on("videoConnecting", ({ callId: nextCallId }) => prepareCall(nextCallId));
+        socket.on("startCall", ({ callId: nextCallId }) => {
+            prepareCall(nextCallId);
+            createPeer(true, nextCallId);
+        });
+        socket.on("incomingCall", ({ callId: incomingId, signal }) => {
+            if (callId === incomingId) createPeer(false, incomingId)?.signal(signal);
+        });
+        socket.on("callAccepted", ({ callId: acceptedId, signal }) => {
+            if (callId === acceptedId) peer?.signal(signal);
+        });
+        socket.on("userLeft", resetVideo);
+        socket.on("consultationClosed", ({ status }) => {
+            toast.info(status === "Cancelled" ? "Consultation cancelled." : "Consultation ended.");
+            navigate(LIST_PATH, { replace: true });
+        });
+
+        axios.get(`${API_URL}/api/v1/consultation/${id}`, request)
+            .then(({ data }) => {
+                if (lifetime.signal.aborted) return;
+                if (["Completed", "Cancelled"].includes(data.consultation.status)) {
+                    toast.info("This consultation is closed.");
+                    navigate(LIST_PATH, { replace: true });
+                    return;
+                }
+                setConsultation(data.consultation);
+                socket.connect();
+            })
+            .catch((error) => {
+                if (lifetime.signal.aborted) return;
+                toast.error(error.response?.data?.message || "Could not load the consultation.");
+                navigate(LIST_PATH, { replace: true });
+            });
+
+        return () => {
+            lifetime.abort();
+            joinedRef.current = false;
+            socket.removeAllListeners();
+            socket.disconnect();
+            clearPeer();
+            streamRef.current?.getTracks().forEach((track) => track.stop());
+            streamRef.current = null;
+        };
+    }, [id, navigate]);
+
+    const startCamera = async (withMic) => {
+        const lifetime = roomRef.current;
+        if (!navigator.mediaDevices?.getUserMedia) {
+            setCaptureError("Camera access requires HTTPS or localhost in a supported browser.");
+            setOfferCameraOnly(false);
             return;
         }
 
-        const fetchConsultation = async () => {
-            try {
-                const { data } = await axios.get(
-                    `${SOCKET_URL}/api/v1/consultation/${id}`,
-                    { withCredentials: true }
-                );
-                setConsultation(data.consultation);
-            } catch (err) {
-                toast.error("Could not load consultation");
-                navigateTo("/online");
-            }
-        };
-
-        const fetchChatHistory = async () => {
-            try {
-                const { data } = await axios.get(
-                    `${SOCKET_URL}/api/v1/consultation/chat/${id}`,
-                    { withCredentials: true }
-                );
-                setMessages(data.messages);
-            } catch (err) {
-                console.error("Error fetching chat:", err);
-            }
-        };
-
-        fetchConsultation();
-        fetchChatHistory();
-    }, [id, isAuthenticated]);
-
-    // Set up socket connection
-    useEffect(() => {
-        if (!consultation || !user._id) return;
-
-        const socket = io(SOCKET_URL, { withCredentials: true });
-        socketRef.current = socket;
-
-        socket.on("connect", () => {
-            socket.emit("joinRoom", {
-                roomId: consultation.roomId,
-                userName: `${user.firstName} ${user.lastName}`,
-                userRole: user.role,
-            });
-        });
-
-        // Listen for chat messages
-        socket.on("chatMessage", (msg) => {
-            setMessages((prev) => [...prev, msg]);
-        });
-
-        // Listen for remote user joining
-        socket.on("userJoined", (data) => {
-            toast.info(`${data.userName} joined the consultation`);
-            // If we already have a stream and peer isn't started, initiate call
-            if (stream && !peerRef.current) {
-                initiateCall(socket, data.socketId);
-            }
-        });
-
-        // Listen for incoming call (WebRTC offer)
-        socket.on("incomingCall", (data) => {
-            if (stream) {
-                answerCall(socket, data);
-            }
-        });
-
-        // Listen for call accepted
-        socket.on("callAccepted", (data) => {
-            if (peerRef.current) {
-                peerRef.current.signal(data.signal);
-            }
-        });
-
-        // User left
-        socket.on("userLeft", (data) => {
-            toast.info(`${data.userName || "User"} left the consultation`);
-            setRemoteConnected(false);
-            if (remoteVideoRef.current) {
-                remoteVideoRef.current.srcObject = null;
-            }
-            if (peerRef.current) {
-                peerRef.current.destroy();
-                peerRef.current = null;
-            }
-        });
-
-        // Mark consultation as active
-        axios
-            .put(`${SOCKET_URL}/api/v1/consultation/join/${id}`, {}, { withCredentials: true })
-            .catch((err) => console.error(err));
-
-        return () => {
-            socket.emit("leaveRoom", {
-                roomId: consultation.roomId,
-                userName: `${user.firstName} ${user.lastName}`,
-            });
-            socket.disconnect();
-            if (peerRef.current) {
-                peerRef.current.destroy();
-                peerRef.current = null;
-            }
-        };
-    }, [consultation, user, stream]);
-
-    // Start camera
-    const startCamera = async () => {
+        setStartingCamera(true);
+        setCaptureError("");
         try {
-            const mediaStream = await navigator.mediaDevices.getUserMedia({
-                video: true,
-                audio: true,
-            });
-            setStream(mediaStream);
-            if (localVideoRef.current) {
-                localVideoRef.current.srcObject = mediaStream;
+            const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: withMic });
+            if (lifetime.signal.aborted) {
+                stream.getTracks().forEach((track) => track.stop());
+                return;
             }
+
+            streamRef.current = stream;
+            localVideoRef.current.srcObject = stream;
+            const audioAvailable = stream.getAudioTracks().length > 0;
+            setHasMic(audioAvailable);
+            setMicOn(audioAvailable);
             setCallStarted(true);
-        } catch (err) {
-            toast.error("Could not access camera/microphone. Please check permissions.");
-            console.error(err);
+            if (joinedRef.current && socketRef.current?.connected) socketRef.current.emit("mediaReady");
+        } catch (error) {
+            if (lifetime.signal.aborted) return;
+            console.warn("Consultation camera request failed:", error.name);
+            const message = captureErrors[error.name] || "Could not start the camera. Check browser permissions, then retry.";
+            setCaptureError(withMic ? message : message.replace("camera or microphone", "camera"));
+            if (withMic) setOfferCameraOnly(true);
+        } finally {
+            if (!lifetime.signal.aborted) setStartingCamera(false);
         }
     };
 
-    // Initiate a WebRTC call
-    const initiateCall = (socket, targetSocketId) => {
-        if (!stream) return;
-
-        const peer = new Peer({
-            initiator: true,
-            trickle: false,
-            stream: stream,
-        });
-
-        peer.on("signal", (signal) => {
-            socket.emit("callUser", {
-                to: targetSocketId,
-                signal,
-                from: socket.id,
-                userName: `${user.firstName} ${user.lastName}`,
-            });
-        });
-
-        peer.on("stream", (remoteStream) => {
-            if (remoteVideoRef.current) {
-                remoteVideoRef.current.srcObject = remoteStream;
-            }
-            setRemoteConnected(true);
-        });
-
-        peer.on("error", (err) => {
-            console.error("Peer error:", err);
-        });
-
-        peerRef.current = peer;
+    const retryVideo = () => {
+        if (!joinedRef.current || !socketRef.current?.connected) return;
+        setVideoStatus("waiting");
+        socketRef.current.emit("retryVideo");
     };
 
-    // Answer an incoming call
-    const answerCall = (socket, data) => {
-        const peer = new Peer({
-            initiator: false,
-            trickle: false,
-            stream: stream,
-        });
-
-        peer.on("signal", (signal) => {
-            socket.emit("answerCall", { to: data.from, signal });
-        });
-
-        peer.on("stream", (remoteStream) => {
-            if (remoteVideoRef.current) {
-                remoteVideoRef.current.srcObject = remoteStream;
-            }
-            setRemoteConnected(true);
-        });
-
-        peer.on("error", (err) => {
-            console.error("Peer error:", err);
-        });
-
-        peer.signal(data.signal);
-        peerRef.current = peer;
-    };
-
-    // Send chat message
-    const sendMessage = (e) => {
-        e.preventDefault();
-        if (!newMessage.trim() || !socketRef.current) return;
-
-        socketRef.current.emit("chatMessage", {
-            roomId: consultation.roomId,
-            consultationId: id,
-            message: newMessage,
-            senderId: user._id,
-            senderName: `${user.firstName} ${user.lastName}`,
-            senderRole: user.role,
-        });
-
-        setNewMessage("");
-    };
-
-    // Toggle camera
-    const toggleCamera = () => {
-        if (stream) {
-            stream.getVideoTracks().forEach((track) => {
-                track.enabled = !track.enabled;
-            });
-            setCameraOn(!cameraOn);
-        }
-    };
-
-    // Toggle mic
-    const toggleMic = () => {
-        if (stream) {
-            stream.getAudioTracks().forEach((track) => {
-                track.enabled = !track.enabled;
-            });
-            setMicOn(!micOn);
-        }
-    };
-
-    // End consultation
-    const endConsultation = async () => {
+    const playRemoteVideo = async () => {
         try {
-            await axios.put(
-                `${SOCKET_URL}/api/v1/consultation/end/${id}`,
-                {},
-                { withCredentials: true }
-            );
-            toast.success("Consultation ended");
-        } catch (err) {
-            console.error(err);
+            await remoteVideoRef.current.play();
+            setPlaybackBlocked(false);
+        } catch {
+            toast.error("Could not play the incoming video.");
         }
-        if (stream) {
-            stream.getTracks().forEach((track) => track.stop());
-        }
-        navigateTo("/online");
     };
 
-    // Leave room (for patients)
-    const leaveRoom = () => {
-        if (stream) {
-            stream.getTracks().forEach((track) => track.stop());
-        }
-        navigateTo("/online");
+    const sendMessage = (event) => {
+        event.preventDefault();
+        const draft = newMessage;
+        const socket = socketRef.current;
+        const lifetime = roomRef.current;
+        if (!draft.trim() || connection || !socket?.connected || sending) return;
+
+        setSending(true);
+        socket.timeout(10000).emit("chatMessage", { message: draft }, (error, result) => {
+            if (lifetime.signal.aborted) return;
+            setSending(false);
+            if (error || result?.error) {
+                toast.error(result?.error || "Could not confirm delivery.");
+                return;
+            }
+            setNewMessage((current) => current === draft ? "" : current);
+        });
     };
 
-    // Auto-scroll chat
+    const toggleCamera = () => {
+        streamRef.current.getVideoTracks().forEach((track) => { track.enabled = !cameraOn; });
+        setCameraOn(!cameraOn);
+    };
+
+    const toggleMic = () => {
+        streamRef.current.getAudioTracks().forEach((track) => { track.enabled = !micOn; });
+        setMicOn(!micOn);
+    };
+
+
     useEffect(() => {
         chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }, [messages]);
+
 
     if (!consultation) {
         return (
@@ -297,23 +315,13 @@ const ConsultationRoom = () => {
         <div className="consultation-room">
             <div className="consultation-header">
                 <div className="consultation-header-info">
-                    <h2>
-                        {user.role === "Patient"
-                            ? `Dr. ${consultation.doctor.firstName} ${consultation.doctor.lastName}`
-                            : `${consultation.patient.firstName} ${consultation.patient.lastName}`}
-                    </h2>
+                    <h2>Dr. {consultation.doctor.firstName} {consultation.doctor.lastName}</h2>
                     <span className="department-tag">{consultation.department}</span>
                 </div>
                 <div className="consultation-header-actions">
-                    {user.role === "Doctor" ? (
-                        <button className="end-call-btn" onClick={endConsultation}>
-                            End Consultation
-                        </button>
-                    ) : (
-                        <button className="leave-btn" onClick={leaveRoom}>
-                            Leave
-                        </button>
-                    )}
+                    <button className="leave-btn" onClick={() => navigate(LIST_PATH)}>
+                        Leave
+                    </button>
                 </div>
             </div>
 
@@ -328,9 +336,22 @@ const ConsultationRoom = () => {
                                 playsInline
                                 className="remote-video"
                             />
-                            {!remoteConnected && (
+                            {!connection && videoStatus === "connected" && playbackBlocked && (
                                 <div className="video-placeholder">
-                                    <p>Waiting for the other person to join...</p>
+                                    <button type="button" className="start-camera-btn" onClick={playRemoteVideo}>Play video</button>
+                                </div>
+                            )}
+                            {(connection || videoStatus !== "connected") && (
+                                <div className="video-placeholder">
+                                    <p role="status">{connection || {
+                                        waiting: "Waiting for the doctor to share video...",
+                                        outgoing: "Your video is live. Waiting for the doctor to share theirs...",
+                                        connecting: "Connecting video...",
+                                        failed: "Could not connect video.",
+                                    }[videoStatus]}</p>
+                                    {!connection && videoStatus === "failed" && (
+                                        <button className="start-camera-btn" onClick={retryVideo}>Retry video</button>
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -344,9 +365,17 @@ const ConsultationRoom = () => {
                             />
                             {!callStarted && (
                                 <div className="video-placeholder local-placeholder">
-                                    <button className="start-camera-btn" onClick={startCamera}>
-                                        🎥 Start Camera
-                                    </button>
+                                    <div className="camera-setup">
+                                        {captureError && <p role="alert">{captureError}</p>}
+                                        <button type="button" className="start-camera-btn" onClick={() => startCamera(true)} disabled={startingCamera}>
+                                            {startingCamera ? "Starting camera..." : "Start Camera"}
+                                        </button>
+                                        {offerCameraOnly && (
+                                            <button type="button" className="start-camera-btn" onClick={() => startCamera(false)} disabled={startingCamera}>
+                                                Use Camera Only
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
                             )}
                         </div>
@@ -364,7 +393,9 @@ const ConsultationRoom = () => {
                             <button
                                 className={`control-btn ${!micOn ? "off" : ""}`}
                                 onClick={toggleMic}
-                                title={micOn ? "Mute" : "Unmute"}
+                                disabled={!hasMic}
+                                aria-label={hasMic ? (micOn ? "Mute microphone" : "Unmute microphone") : "Microphone unavailable"}
+                                title={hasMic ? (micOn ? "Mute" : "Unmute") : "Microphone unavailable"}
                             >
                                 {micOn ? "🎤" : "🔇"}
                             </button>
@@ -378,9 +409,9 @@ const ConsultationRoom = () => {
                         <h3>💬 Chat</h3>
                     </div>
                     <div className="chat-messages">
-                        {messages.map((msg, idx) => (
+                        {messages.map((msg) => (
                             <div
-                                key={idx}
+                                key={msg._id}
                                 className={`chat-msg ${msg.senderId === user._id ? "sent" : "received"
                                     }`}
                             >
@@ -403,7 +434,7 @@ const ConsultationRoom = () => {
                             value={newMessage}
                             onChange={(e) => setNewMessage(e.target.value)}
                         />
-                        <button type="submit">Send</button>
+                        <button type="submit" disabled={Boolean(connection) || sending}>Send</button>
                     </form>
                 </div>
             </div>
@@ -411,4 +442,7 @@ const ConsultationRoom = () => {
     );
 };
 
-export default ConsultationRoom;
+export default function ConsultationRoomRoute() {
+    const { id } = useParams();
+    return <ConsultationRoom key={id} />;
+}

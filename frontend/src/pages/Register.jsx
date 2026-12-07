@@ -1,3 +1,4 @@
+import { API_URL } from "../api";
 import React, { useContext, useState } from 'react';
 import { Context } from '../main';
 import { Link, useNavigate } from 'react-router-dom';
@@ -22,7 +23,7 @@ const Register = () => {
     e.preventDefault();
     try {
       const response = await axios.post(
-        "http://localhost:4000/api/v1/user/patient/register",
+        `${API_URL}/api/v1/user/patient/register`,
         {
           firstName,
           lastName,

@@ -6,6 +6,9 @@ export const generateToken = (user, message, statusCode, res) => {
     else cookieName = "patientToken";
 
     res.status(statusCode).cookie(cookieName, token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
         expires: new Date(
             Date.now() + process.env.COOKIE_EXPIRES * 24 * 60 * 60 * 1000
         ),
